@@ -252,6 +252,7 @@ class App {
             <button class="text-button camera-button" type="button">${icon('camera', 17)}<span>开启摄像头</span><i></i></button>
           </div>
           <p class="camera-status" role="status" hidden></p>
+          <p class="camera-diag" hidden></p>
           <button class="cam-rescue" id="cam-rescue" type="button" hidden>换个入口重新授权</button>
         </aside>
         <div class="gesture-display" role="status" aria-live="polite">${GESTURE_HINT}</div>
@@ -755,17 +756,37 @@ class App {
     this.setCamera('loading', '正在打开摄像头…');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported');
+      // 用 ideal 而不是硬约束：部分手机前置摄像头不支持 640×480，硬约束会直接抛错
       this.stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 480, facingMode: 'user' },
+        video: {
+          facingMode: { ideal: 'user' },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 30 }
+        },
         audio: false
       });
-      this.video.srcObject = this.stream;
-      await this.video.play().catch(() => {});
+      const v = this.video;
+      v.muted = true;
+      v.playsInline = true;
+      v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', '');
+      v.setAttribute('muted', '');
+      v.srcObject = this.stream;
+      // 等元数据出来再播放，iOS 上 srcObject 刚赋值时立刻 play() 容易被拒绝
+      if (v.readyState < 1) {
+        await new Promise((res) => {
+          const done = () => { v.removeEventListener('loadedmetadata', done); res(); };
+          v.addEventListener('loadedmetadata', done);
+          setTimeout(done, 2500);
+        });
+      }
+      await v.play().catch(() => {});
       this.setCamera('on', '');
       this.startGesture();
     } catch (e) {
       this.stream = null;
-      this.setCamera('error', '摄像头打开失败：车机浏览器通常不开放摄像头，请用屏幕按钮或触屏操作。');
+      this.setCamera('error', '摄像头打开失败：请在浏览器地址栏允许摄像头权限；车机浏览器通常不开放摄像头，请用屏幕按钮或触屏操作。');
     }
   }
 
@@ -785,14 +806,29 @@ class App {
         onMove: (dx, dy) => this.onGestureMove(dx, dy),
         onZoom: (f) => this.onGestureZoom(f),
         onStatus: (t) => this.setCameraStatus(t),
-        onLabel: (t) => this.setGestureLabel(t)
+        onLabel: (t) => this.setGestureLabel(t),
+        onDiag: (d) => this.setCameraDiag(d)
       });
       await this.gesture.start();
     } catch (e) {
       console.warn('手势模型加载失败', e);
       this.gesture = null;
       this.setCameraStatus('手势模型加载失败，可继续用屏幕按钮操作。');
+      this.setCameraDiag({ lastError: String(e?.message || e), delegate: '加载失败' });
     }
+  }
+
+  setCameraDiag(d) {
+    const el = this.root.querySelector('.camera-diag');
+    if (!el) return;
+    const parts = [];
+    if (d.delegate && d.delegate !== '-') parts.push(d.delegate === 'CPU' ? '兼容模式' : 'GPU 模式');
+    if (d.video && d.video !== '未就绪') parts.push(d.video);
+    if (d.errors) parts.push('异常 ' + d.errors);
+    if (d.lastError) parts.push(d.lastError.slice(0, 60));
+    const text = parts.join(' · ');
+    if (el.textContent !== text) el.textContent = text;
+    el.hidden = !text;
   }
 
   // 离散手势 → 场景动作
@@ -830,13 +866,16 @@ class App {
 
   setCameraStatus(text) {
     const status = this.root.querySelector('.camera-status');
-    if (status && status.textContent !== text) status.textContent = text;
+    if (!status) return;
+    if (status.textContent !== text) status.textContent = text;
+    status.hidden = !text;
   }
 
   stopCamera() {
     this.gesture?.stop();
     this.gesture = null;
     this.setGestureLabel('');
+    this.setCameraDiag({});
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     this.video.srcObject = null;

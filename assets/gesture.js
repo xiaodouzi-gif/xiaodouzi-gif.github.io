@@ -14,6 +14,21 @@
 const MP_DIR = new URL('../vendor/mediapipe/', import.meta.url).href;
 const MODEL_URL = MP_DIR + 'hand_landmarker.task';
 
+// 移动端（尤其 iOS Safari / 安卓系统浏览器）上 MediaPipe 的 GPU delegate 常会「创建成功但每帧都返回空」，
+// 所以手机优先用 CPU delegate，桌面才先试 GPU。
+const UA = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS|MicroMessenger/i.test(UA);
+
+// 手机上光线和手的大小变化大，置信度放宽一些，避免「明明有手却检测不到」
+const CONF = IS_MOBILE
+  ? { detect: 0.3, presence: 0.3, track: 0.3 }
+  : { detect: 0.45, presence: 0.45, track: 0.45 };
+
+// 连续这么多帧检测不到手，就换一个 delegate 再试
+const NO_HAND_FRAMES_BEFORE_FALLBACK = 36;
+// 最多切换几次 delegate（每次都要重新加载模型，不能无限来回切）
+const MAX_SWITCHES = 2;
+
 const WRIST = 0;
 const THUMB_TIP = 4;
 const THUMB_IP = 3;
@@ -72,11 +87,20 @@ export function classify(lm) {
   return 'NONE';
 }
 
-export async function createHandGesture({ video, overlay, onGesture, onMove, onZoom, onStatus, onLabel }) {
+export async function createHandGesture({ video, overlay, onGesture, onMove, onZoom, onStatus, onLabel, onDiag }) {
   let landmarker = null;
   let timer = null;
   let lastTs = 0;
   let running = false;
+  let delegate = null;
+  let noHandFrames = 0;
+  let errCount = 0;
+  let lastError = '';
+  let frameCount = 0;
+  let switching = false;
+  let switchCount = 0;
+  let mp = null;
+  let vision = null;
 
   // 判稳与捏合状态
   let candidate = 'NONE';
@@ -90,24 +114,76 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
   let smoothY = null;
   let smoothSize = null;
 
-  async function ensureModel() {
-    if (landmarker) return landmarker;
-    const mp = await import(MP_DIR + 'vision_bundle.mjs');
-    const vision = await mp.FilesetResolver.forVisionTasks(MP_DIR);
-    const make = (delegate) => mp.HandLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+  const report = (extra) => {
+    onDiag?.({
+      delegate: delegate || '-',
+      frames: frameCount,
+      noHand: noHandFrames,
+      errors: errCount,
+      lastError,
+      video: video.videoWidth ? `${video.videoWidth}×${video.videoHeight}` : '未就绪',
+      paused: video.paused,
+      ...extra
+    });
+  };
+
+  async function loadRuntime() {
+    if (mp && vision) return;
+    mp = await import(MP_DIR + 'vision_bundle.mjs');
+    vision = await mp.FilesetResolver.forVisionTasks(MP_DIR);
+  }
+
+  async function build(useDelegate) {
+    await loadRuntime();
+    const lm = await mp.HandLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate: useDelegate },
       runningMode: 'VIDEO',
       numHands: 1,
-      minHandDetectionConfidence: 0.5,
-      minHandPresenceConfidence: 0.5,
-      minTrackingConfidence: 0.5
+      minHandDetectionConfidence: CONF.detect,
+      minHandPresenceConfidence: CONF.presence,
+      minTrackingConfidence: CONF.track
     });
-    try {
-      landmarker = await make('GPU');
-    } catch {
-      landmarker = await make('CPU');
+    try { landmarker?.close?.(); } catch {}
+    landmarker = lm;
+    delegate = useDelegate;
+    noHandFrames = 0;
+    lastTs = 0;
+  }
+
+  // 依次尝试：手机 CPU → GPU → CPU；桌面 GPU → CPU
+  async function ensureModel() {
+    if (landmarker) return landmarker;
+    const order = IS_MOBILE ? ['CPU', 'GPU'] : ['GPU', 'CPU'];
+    let lastErr = null;
+    for (const d of order) {
+      try {
+        onStatus?.(`正在加载手势模型（${d === 'CPU' ? '兼容模式' : 'GPU 模式'}，约 17MB）…`);
+        await build(d);
+        return landmarker;
+      } catch (e) {
+        lastErr = e;
+        lastError = `${d}: ${e?.message || e}`;
+      }
     }
-    return landmarker;
+    throw lastErr || new Error('model load failed');
+  }
+
+  // 当前 delegate 连续检测不到手时，切到另一个 delegate 重试。
+  // 最多切两次，之后锁定在 CPU（最兼容），避免在手还没入画时反复重建 17MB 模型。
+  async function fallbackDelegate() {
+    if (switching || switchCount >= MAX_SWITCHES) return;
+    switching = true;
+    switchCount++;
+    const next = delegate === 'CPU' ? 'GPU' : 'CPU';
+    try {
+      onStatus?.('识别不到手，正在切换识别引擎…');
+      await build(next);
+      onStatus?.('把一只手放入画面');
+    } catch (e) {
+      lastError = `fallback ${next}: ${e?.message || e}`;
+    } finally {
+      switching = false;
+    }
   }
 
   function draw(lm, label) {
@@ -155,40 +231,87 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
     }
   }
 
+  // 检测输入：手机有时会无视 640×480 的理想值直接给 1080p，
+  // 大图在 CPU 兼容模式下推理极慢，看起来就像「没反应」。
+  // 这里等比缩小到 640 宽再检测 —— 等比缩放不会改变归一化坐标，分类结果不受影响。
+  let work = null;
+  let wctx = null;
+  function frameSource() {
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    if (!vw || !vh) return null;
+    if (vw <= 640) return video;
+    const scale = 640 / vw;
+    const w = Math.max(2, Math.round((vw * scale) / 2) * 2);
+    const h = Math.max(2, Math.round((vh * scale) / 2) * 2);
+    if (!work) {
+      work = document.createElement('canvas');
+      wctx = work.getContext('2d');
+    }
+    if (work.width !== w || work.height !== h) { work.width = w; work.height = h; }
+    try {
+      wctx.drawImage(video, 0, 0, w, h);
+    } catch {
+      return video;
+    }
+    return work;
+  }
+
   function tick() {
     if (!running || !landmarker) return;
     const now = performance.now();
 
     if (video.readyState < 2 || !video.videoWidth) {
       onStatus?.('摄像头启动中…');
+      // 有些手机浏览器 play() 会被静默拒绝，这里再补一次
+      if (video.paused) video.play().catch(() => {});
       return;
     }
 
     let lm = null;
     try {
+      const src = frameSource() || video;
       const ts = Math.max(lastTs + 1, Math.round(now));
       lastTs = ts;
-      const res = landmarker.detectForVideo(video, ts);
+      const res = landmarker.detectForVideo(src, ts);
       lm = res?.landmarks?.[0] || null;
-    } catch {
+      frameCount++;
+    } catch (e) {
+      errCount++;
+      lastError = String(e?.message || e);
+      onStatus?.(switchCount >= MAX_SWITCHES ? '识别引擎出错，可改用屏幕按钮操作' : '识别引擎异常，正在切换兼容模式…');
+      report();
+      fallbackDelegate();
       return;
     }
 
     if (!lm) {
+      noHandFrames++;
       draw(null, null);
       onLabel?.('');
-      onStatus?.('把一只手放入画面');
+      onStatus?.(switchCount >= MAX_SWITCHES
+        ? '没识别到手 · 手掌正对镜头，离镜头约 30 厘米'
+        : '把一只手放入画面');
       smoothX = smoothY = smoothSize = null;
       candidate = 'NONE';
       pinchStart = 0;
       pinchFired = false;
       lastFired = 'NONE';
+      if (noHandFrames % 6 === 0) report();
+      // 视频正常播放却一直检测不到手：多半是 GPU delegate 在这台设备上失效
+      if (noHandFrames >= NO_HAND_FRAMES_BEFORE_FALLBACK && !video.paused) {
+        noHandFrames = 0;
+        fallbackDelegate();
+      }
       return;
     }
+
+    if (noHandFrames) { noHandFrames = 0; report(); }
 
     const g = classify(lm);
     draw(lm, g);
     onLabel?.(LABELS[g] || '');
+    onStatus?.(g === 'NONE' ? '已看到手 · 试试握拳或张开手掌' : '');
 
     // ---- 离散手势：握拳 / 张开手掌 / 比心 ----
     if (g !== candidate) {
@@ -253,14 +376,19 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
 
   return {
     async start() {
-      onStatus?.('正在加载手势模型（约 17MB，首次稍慢）…');
       await ensureModel();
       running = true;
       onStatus?.('把一只手放入画面');
+      let interval = Math.round(1000 / FPS);
       const loop = () => {
         if (!running) return;
+        const t0 = performance.now();
         tick();
-        timer = setTimeout(loop, Math.round(1000 / FPS));
+        // CPU 兼容模式在手机上较慢，自动降低识别帧率，避免拖垮粒子渲染
+        const cost = performance.now() - t0;
+        if (cost > 110) interval = Math.round(1000 / 8);
+        else if (cost > 60) interval = Math.round(1000 / 12);
+        timer = setTimeout(loop, interval);
       };
       loop();
     },
@@ -274,7 +402,12 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
       pinchStart = 0;
       pinchFired = false;
       lastFired = 'NONE';
+      noHandFrames = 0;
+      errCount = 0;
+      lastError = '';
+      switchCount = 0;
     },
-    get running() { return running; }
+    get running() { return running; },
+    get delegate() { return delegate; }
   };
 }
