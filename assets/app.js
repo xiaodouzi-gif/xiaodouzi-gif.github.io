@@ -5,6 +5,7 @@ import {
 } from './scenes.js';
 import { createFireworks } from './fireworks.js';
 import { createStreet } from './street.js';
+import { createGames } from './games.js';
 
 /* ---------- 图标 ---------- */
 const ICONS = {
@@ -26,6 +27,7 @@ const ICONS = {
   eyeOff: '<path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M6.7 6.7C4.6 8.2 3 10.4 2 12c1.7 2.9 5.5 6 10 6 1.6 0 3.1-.4 4.4-1.1M9.9 4.3A11 11 0 0 1 12 4c4.5 0 8.3 3.1 10 6-.6 1-1.5 2.2-2.6 3.2"/>',
   share: '<circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="m8.4 10.8 7.2-3.6m-7.2 6 7.2 3.6"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>',
+  game: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8.6" cy="8.6" r="1.1"/><circle cx="12" cy="12" r="1.1"/><circle cx="15.4" cy="15.4" r="1.1"/>',
   check: '<path d="m4 12 5 5L20 6"/>'
 };
 const icon = (name, size = 18) =>
@@ -119,6 +121,8 @@ class App {
     });
     this.music = new Music((s) => this.syncMusic(s));
     this.bind();
+    // 小游戏中心要放在 bind() 之后：它自带两个 dialog，不能被 bind() 里的通用关闭逻辑接管
+    this.games = createGames({ app: this });
     this.startPreviews();
     this.startTrial();
     this.applyUrlState();
@@ -159,6 +163,7 @@ class App {
         <div class="mast-actions">
           <button class="icon-only music-button" type="button" aria-label="播放音乐" aria-pressed="false" title="背景音乐">${icon('music', 18)}</button>
           <button class="text-button wish-button" type="button" title="祝福语与分享">${icon('pen', 16)}<span>祝福</span></button>
+          <button class="text-button games-button" type="button" title="小游戏">${icon('game', 17)}<span>小游戏</span></button>
           <button class="text-button help-button" type="button">${icon('help', 17)}<span>玩法指南</span></button>
           <button class="text-button hide-button" type="button" aria-label="隐藏所有界面，只留画面" title="隐藏所有文字和按钮，点屏幕任意位置恢复">${icon('eyeOff', 17)}<span>隐藏界面</span></button>
         </div>
@@ -374,6 +379,7 @@ class App {
     q('#open-album').onclick = () => { this.renderAlbum(); this.album.showModal(); };
     for (const b of this.root.querySelectorAll('#album-upload,#upload-photo')) b.onclick = () => this.photoInput.click();
     q('.wish-button').onclick = () => this.openStudio();
+    q('.games-button').onclick = () => this.games.openCenter();
     this.musicButton.onclick = () => this.openMusic();
     q('.hide-button').onclick = () => this.setHidden(true);
 
@@ -467,6 +473,7 @@ class App {
   enter(id) {
     const theme = THEMES.find((t) => t.id === id);
     if (!theme) return;
+    this.games?.close();
     this.theme = theme;
     this.fireworks.hide();
     this.street.hide();
@@ -481,6 +488,7 @@ class App {
   }
 
   home() {
+    this.games?.close();
     this.theme = null;
     this.fireworks.hide();
     this.street.hide();
@@ -852,6 +860,8 @@ class App {
 
   // 离散手势 → 场景动作
   onGesture(g) {
+    // 小游戏（手势挑战、粒子画板）可能正在监听手势
+    if (this.gameGestureHook) { this.gameGestureHook(g); return; }
     if (!this.theme) return;
     if (g === 'PHOTO') {
       if (this.state !== 'EXPLODE' && this.state !== 'HEART') return;
