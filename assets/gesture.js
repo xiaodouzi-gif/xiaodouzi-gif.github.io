@@ -13,6 +13,8 @@
 
 const MP_DIR = new URL('../vendor/mediapipe/', import.meta.url).href;
 const MODEL_URL = MP_DIR + 'hand_landmarker.task';
+const WASM_BIN_URL = MP_DIR + 'vision_wasm_internal.wasm';
+const CACHE_NAME = 'gesture-assets-v1';
 
 // 移动端（尤其 iOS Safari / 安卓系统浏览器）上 MediaPipe 的 GPU delegate 常会「创建成功但每帧都返回空」，
 // 所以手机优先用 CPU delegate，桌面才先试 GPU。
@@ -114,7 +116,7 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
   let fpsT0 = 0;
   let handSeen = false;
   let mp = null;
-  let vision = null;
+  let assets = null;
 
   // 判稳与捏合状态
   let candidate = 'NONE';
@@ -144,15 +146,96 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
   };
 
   async function loadRuntime() {
-    if (mp && vision) return;
+    if (mp) return;
     mp = await import(MP_DIR + 'vision_bundle.mjs');
-    vision = await mp.FilesetResolver.forVisionTasks(MP_DIR);
+  }
+
+  // ---- 模型下载：流式读取显示进度，写入 Cache Storage，二次开启直接命中缓存 ----
+  const MB = 1048576;
+  const dl = { model: { loaded: 0, total: 0 }, wasm: { loaded: 0, total: 0 } };
+  const showDl = () => {
+    const l = dl.model.loaded + dl.wasm.loaded;
+    const t = dl.model.total + dl.wasm.total;
+    if (t > 0) {
+      const pct = Math.min(99, Math.round((l / t) * 100));
+      onStatus?.(`正在下载手势模型 ${pct}%（${(l / MB).toFixed(1)}/${(t / MB).toFixed(1)}MB）…`);
+    }
+  };
+
+  async function fetchBlob(url, key) {
+    const want = key === 'wasm' ? 'application/wasm' : 'application/octet-stream';
+    // Blob 的 type 决定 blob: URL 的 MIME，wasm 必须正确，否则流式编译会失败再回退
+    const typed = (b) => (b && b.type === want ? b : b.slice(0, b.size, want));
+    let cache = null;
+    try { if ('caches' in window) cache = await caches.open(CACHE_NAME); } catch {}
+    if (cache) {
+      const hit = await cache.match(url);
+      if (hit) {
+        const b = typed(await hit.blob());
+        dl[key] = { loaded: b.size, total: b.size };
+        showDl();
+        return b;
+      }
+    }
+
+    const res = await fetch(url, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`下载失败 HTTP ${res.status}`);
+    const total = Number(res.headers.get('content-length')) || 0;
+    let blob;
+
+    if (!res.body || !total) {
+      blob = typed(await res.blob());
+      dl[key] = { loaded: blob.size, total: blob.size };
+      showDl();
+    } else {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let loaded = 0;
+      let lastTick = 0;
+      for (;;) {
+        // 单次读取超过 45 秒没有新数据就判为断流，避免无限卡在「加载中」
+        let timer;
+        const stall = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('下载中断，请检查网络后重试')), 45000); });
+        let chunk;
+        try {
+          chunk = await Promise.race([reader.read(), stall]);
+        } finally {
+          clearTimeout(timer);
+        }
+        if (chunk.done) break;
+        chunks.push(chunk.value);
+        loaded += chunk.value.length;
+        dl[key] = { loaded, total };
+        const now = performance.now();
+        if (now - lastTick > 150) { lastTick = now; showDl(); }
+      }
+      blob = new Blob(chunks, { type: want });
+      dl[key] = { loaded: total, total };
+      showDl();
+    }
+
+    if (cache) { try { await cache.put(url, new Response(blob)); } catch {} }
+    return blob;
+  }
+
+  async function loadAssets() {
+    if (assets) return assets;
+    onStatus?.('正在下载手势模型…');
+    const [model, wasm] = await Promise.all([
+      fetchBlob(MODEL_URL, 'model'),
+      fetchBlob(WASM_BIN_URL, 'wasm')
+    ]);
+    assets = { modelUrl: URL.createObjectURL(model), wasmUrl: URL.createObjectURL(wasm) };
+    return assets;
   }
 
   async function build(useDelegate) {
+    const a = await loadAssets();
     await loadRuntime();
-    const lm = await mp.HandLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetPath: MODEL_URL, delegate: useDelegate },
+    onStatus?.(`正在启动识别引擎（${useDelegate === 'CPU' ? '兼容模式' : 'GPU 模式'}）…`);
+    const fileset = { wasmLoaderPath: MP_DIR + 'vision_wasm_internal.js', wasmBinaryPath: a.wasmUrl };
+    const lm = await mp.HandLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: a.modelUrl, delegate: useDelegate },
       runningMode: 'VIDEO',
       numHands: 1,
       minHandDetectionConfidence: CONF.detect,
@@ -173,12 +256,13 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
     let lastErr = null;
     for (const d of order) {
       try {
-        onStatus?.(`正在加载手势模型（${d === 'CPU' ? '兼容模式' : 'GPU 模式'}，约 17MB）…`);
         await build(d);
         return landmarker;
       } catch (e) {
         lastErr = e;
         lastError = `${d}: ${e?.message || e}`;
+        // 下载阶段失败换 delegate 没用，直接抛出去让界面提示重试
+        if (/下载|HTTP|网络/.test(String(e?.message || e))) break;
       }
     }
     throw lastErr || new Error('model load failed');

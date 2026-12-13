@@ -253,6 +253,7 @@ class App {
           </div>
           <p class="camera-status" role="status" hidden></p>
           <p class="camera-diag" hidden></p>
+          <button class="text-button gesture-retry" type="button" hidden>重新加载手势模型</button>
           <button class="cam-rescue" id="cam-rescue" type="button" hidden>换个入口重新授权</button>
         </aside>
         <div class="gesture-display" role="status" aria-live="polite">${GESTURE_HINT}</div>
@@ -367,6 +368,7 @@ class App {
       d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
     }
     q('.camera-button').onclick = () => this.toggleCamera();
+    q('.gesture-retry').onclick = () => this.retryGesture();
     q('#next-photo').onclick = () => this.nextPhoto();
     q('#show-heart').onclick = () => this.heart();
     q('#open-album').onclick = () => { this.renderAlbum(); this.album.showModal(); };
@@ -792,6 +794,8 @@ class App {
 
   async startGesture() {
     if (this.gesture) return;
+    const retry = this.root.querySelector('.gesture-retry');
+    if (retry) retry.hidden = true;
     try {
       const { createHandGesture } = await import('./gesture.js');
       const overlay = this.root.querySelector('#gesture-overlay');
@@ -813,9 +817,20 @@ class App {
     } catch (e) {
       console.warn('手势模型加载失败', e);
       this.gesture = null;
-      this.setCameraStatus('手势模型加载失败，可继续用屏幕按钮操作。');
-      this.setCameraDiag({ lastError: String(e?.message || e), delegate: '加载失败' });
+      const msg = String(e?.message || e);
+      const net = /下载|HTTP|网络|中断/.test(msg);
+      this.setCameraStatus(net
+        ? '手势模型下载失败：' + msg.slice(0, 40)
+        : '手势模型加载失败，可继续用屏幕按钮操作。');
+      this.setCameraDiag({ lastError: msg.slice(0, 60), delegate: '加载失败' });
+      if (retry) retry.hidden = false;
     }
+  }
+
+  retryGesture() {
+    this.gesture?.stop?.();
+    this.gesture = null;
+    this.startGesture();
   }
 
   setCameraDiag(d) {
@@ -880,6 +895,8 @@ class App {
     this.gesture = null;
     this.setGestureLabel('');
     this.setCameraDiag({});
+    const retry = this.root.querySelector('.gesture-retry');
+    if (retry) retry.hidden = true;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     this.video.srcObject = null;
