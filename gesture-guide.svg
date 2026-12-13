@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1040" width="600" height="1040" role="img" aria-label="六种手势速查图">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#111a2e"/>
+    </linearGradient>
+    <style>
+      .card{fill:#141d30;stroke:#f0c98a33;stroke-width:2}
+      .icon{fill:none;stroke:#ffe0a6;stroke-width:8;stroke-linecap:round;stroke-linejoin:round}
+      .icon2{fill:none;stroke:#9fd8ff;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+      .t{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#fff3df;font-size:31px;font-weight:700}
+      .d{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#b9c6da;font-size:22px}
+      .pill{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#0b1220;font-size:21px;font-weight:700}
+      .hint{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#d9c39c;font-size:21px}
+    </style>
+  </defs>
+
+  <rect width="600" height="1040" rx="28" fill="url(#bg)"/>
+  <text x="30" y="52" class="t" font-size="35">手势速查 · 一只手就够</text>
+  <text x="30" y="88" class="hint">开启摄像头保持约半秒；不想用手势，点下方按钮一样能玩</text>
+
+  <!-- 1 张开手掌 -->
+  <g transform="translate(18,112)">
+    <rect class="card" width="564" height="140" rx="20"/>
+    <g transform="translate(24,20) scale(.78)" class="icon">
+      <rect x="26" y="58" width="58" height="66" rx="20"/>
+      <path d="M36 62V34 M50 60V24 M64 60V28 M78 62V40 M26 78 10 62"/>
+    </g>
+    <text x="148" y="52" class="t">张开手掌</text>
+    <text x="148" y="88" class="d">五指张开，掌心朝向摄像头</text>
+    <rect x="148" y="100" width="126" height="32" rx="16" fill="#e2a94f"/>
+    <text x="211" y="123" class="pill" text-anchor="middle">爆散粒子</text>
+  </g>
+
+  <!-- 2 握拳 -->
+  <g transform="translate(18,266)">
+    <rect class="card" width="564" height="140" rx="20"/>
+    <g transform="translate(24,20) scale(.78)" class="icon">
+      <rect x="24" y="56" width="62" height="68" rx="22"/>
+      <path d="M34 58v-8 M48 56v-10 M62 56v-10 M76 58v-8 M84 92 58 106"/>
+    </g>
+    <text x="148" y="52" class="t">握拳</text>
+    <text x="148" y="88" class="d">手指收拢成拳，保持半秒</text>
+    <rect x="148" y="100" width="126" height="32" rx="16" fill="#e2a94f"/>
+    <text x="211" y="123" class="pill" text-anchor="middle">聚合形态</text>
+  </g>
+
+  <!-- 3 比心 -->
+  <g transform="translate(18,420)">
+    <rect class="card" width="564" height="140" rx="20"/>
+    <g transform="translate(24,20) scale(.78)" class="icon">
+      <rect x="28" y="64" width="56" height="60" rx="20"/>
+      <path d="M44 66 70 40 M70 66 44 40 M34 68v12 M86 68v12"/>
+    </g>
+    <text x="148" y="52" class="t">单手比心</text>
+    <text x="148" y="88" class="d">拇指与食指交叉，其余三指收拢</text>
+    <rect x="148" y="100" width="126" height="32" rx="16" fill="#f08aa6"/>
+    <text x="211" y="123" class="pill" text-anchor="middle">凝聚爱心</text>
+  </g>
+
+  <!-- 4 捏合 -->
+  <g transform="translate(18,574)">
+    <rect class="card" width="564" height="140" rx="20"/>
+    <g transform="translate(24,20) scale(.78)" class="icon">
+      <rect x="28" y="62" width="56" height="62" rx="20"/>
+      <path d="M40 66 58 42 M78 66 58 42 M36 76v10 M82 76v10"/>
+      <circle cx="58" cy="42" r="6" fill="#ffe0a6" stroke="none"/>
+    </g>
+    <text x="148" y="52" class="t">拇指 + 食指捏合</text>
+    <text x="148" y="88" class="d">指尖捏住约 0.4 秒，或捏一下松开</text>
+    <rect x="148" y="100" width="126" height="32" rx="16" fill="#8fd3ff"/>
+    <text x="211" y="123" class="pill" text-anchor="middle">弹出照片</text>
+  </g>
+
+  <!-- 5 横移 -->
+  <g transform="translate(18,728)">
+    <rect class="card" width="564" height="140" rx="20"/>
+    <g transform="translate(24,12) scale(.78)">
+      <g class="icon2">
+        <rect x="30" y="52" width="54" height="58" rx="18"/>
+        <path d="M40 54V32 M54 52V24 M68 52V30 M82 54V40 M30 68 16 54"/>
+      </g>
+      <g class="icon" stroke="#9fd8ff">
+        <path d="M18 132h76 M18 132l14-12 M18 132l14 12 M94 132 80 120 M94 132 80 144"/>
+      </g>
+    </g>
+    <text x="148" y="52" class="t">掌心左右移动</text>
+    <text x="148" y="88" class="d">手在画面里缓慢横移</text>
+    <rect x="148" y="100" width="126" height="32" rx="16" fill="#8fd3ff"/>
+    <text x="211" y="123" class="pill" text-anchor="middle">旋转场景</text>
+  </g>
+
+  <!-- 6 远近 -->
+  <g transform="translate(18,882)">
+    <rect class="card" width="564" height="140" rx="20"/>
+    <g transform="translate(24,12) scale(.78)">
+      <g class="icon2">
+        <rect x="30" y="52" width="54" height="58" rx="18"/>
+        <path d="M40 54V32 M54 52V24 M68 52V30 M82 54V40 M30 68 16 54"/>
+      </g>
+      <g class="icon" stroke="#9fd8ff">
+        <path d="M56 112v-30 M56 82l-11 12 M56 82l11 12 M56 142v-18 M56 124l-9-9 M56 124l9-9"/>
+      </g>
+    </g>
+    <text x="148" y="52" class="t">手掌靠近 / 远离镜头</text>
+    <text x="148" y="88" class="d">把手往镜头推近或拉远</text>
+    <rect x="148" y="100" width="126" height="32" rx="16" fill="#8fd3ff"/>
+    <text x="211" y="123" class="pill" text-anchor="middle">缩放主体</text>
+  </g>
+</svg>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#070913">
+    <link rel="icon" href="data:,">
+    <meta name="description" content="车机版节日奇境：圣诞树、跨年烟火与生日蛋糕，手势或按钮均可操控。">
+    <title>节日奇境 · 车机版</title>
+    <!-- 启动层：纯内联，不额外请求。JS 还没下载完时用户已经能看到画面，
+         不再是几秒白屏。场景渲染出第一帧后由 app.js 淡出移除。 -->
+    <style>
+      #boot-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;
+        align-items:center;justify-content:center;gap:clamp(14px,2.2vh,26px);
+        background:radial-gradient(ellipse at 50% 42%,#14203c 0%,#0b1224 46%,#060a14 82%);
+        color:#f2eee9;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+        transition:opacity .55s ease;opacity:1}
+      #boot-splash.is-done{opacity:0;pointer-events:none}
+      #boot-splash .bs-art{width:clamp(96px,15vh,148px);height:clamp(96px,15vh,148px);
+        filter:drop-shadow(0 0 18px rgba(236,206,159,.35));animation:bs-float 3.4s ease-in-out infinite}
+      #boot-splash .bs-title{font-family:Georgia,serif;font-size:clamp(20px,3.2vh,30px);
+        letter-spacing:.16em;color:#f6ebdd;opacity:.94}
+      #boot-splash .bs-sub{font-size:clamp(12px,1.7vh,15px);letter-spacing:.14em;color:#ecce9f;opacity:.72}
+      #boot-splash .bs-hint{max-width:min(460px,86vw);padding:0 18px;text-align:center;
+        font-size:clamp(10.5px,1.5vh,13px);line-height:1.75;color:#9aa7ba;letter-spacing:.02em}
+      #boot-splash .bs-hint[hidden]{display:none}
+      #boot-splash .bs-bar{width:clamp(120px,26vw,210px);height:2px;border-radius:2px;
+        background:rgba(236,206,159,.18);overflow:hidden}
+      #boot-splash .bs-bar i{display:block;width:42%;height:100%;border-radius:2px;
+        background:linear-gradient(90deg,rgba(236,206,159,0),#ecce9f,rgba(236,206,159,0));
+        animation:bs-slide 1.5s cubic-bezier(.4,0,.6,1) infinite}
+      #boot-splash .bs-bar.is-real i{width:0;animation:none;border-radius:2px;
+        background:linear-gradient(90deg,#b98f4e,#ecce9f);transition:width .3s ease}
+      @keyframes bs-float{0%,100%{transform:translateY(-3px)}50%{transform:translateY(3px)}}
+      @keyframes bs-slide{0%{transform:translateX(-100%)}100%{transform:translateX(255%)}}
+      @media (prefers-reduced-motion:reduce){
+        #boot-splash .bs-art,#boot-splash .bs-bar i{animation:none}
+      }
+    </style>
+    <link rel="stylesheet" href="./assets/style.css">
+    <link rel="stylesheet" href="./assets/fireworks.css">
+    <link rel="stylesheet" href="./assets/street.css">
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="boot-splash" aria-live="polite">
+      <svg class="bs-art" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="bs-g" x1="60" y1="16" x2="60" y2="108" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#f6ebdd"/><stop offset="1" stop-color="#ecce9f" stop-opacity=".5"/>
+          </linearGradient>
+        </defs>
+        <path d="M60 10 l3.4 8.2 8.9 .8 -6.8 5.8 2.1 8.6 -7.6-4.5 -7.6 4.5 2.1-8.6 -6.8-5.8 8.9-.8 Z"
+              fill="#ecce9f" fill-opacity=".92"/>
+        <g stroke="url(#bs-g)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M50 50 L60 33 L70 50"/>
+          <path d="M41 74 L60 54 L79 74"/>
+          <path d="M31 100 L60 78 L89 100"/>
+          <path d="M60 100 L60 108"/>
+          <path d="M50 108 L70 108"/>
+        </g>
+      </svg>
+      <div class="bs-title">节日奇境</div>
+      <div class="bs-bar"><i></i></div>
+      <div class="bs-sub">正在准备你的节日场景</div>
+      <div class="bs-hint" id="bs-hint" hidden></div>
+      <script>
+        (function () {
+          try {
+            if (localStorage.getItem('xm-boot-v1')) return;
+            var hint = document.getElementById('bs-hint');
+            var sub = document.querySelector('#boot-splash .bs-sub');
+            if (sub) sub.textContent = '正在加载 3D 场景…';
+            if (hint) {
+              hint.innerHTML = '首次打开需要加载场景资源，请稍等。<br>手势模型将在开启摄像头时加载。';
+              hint.hidden = false;
+            }
+          } catch (e) {}
+        })();
+      </script>
+    </div>
+    <noscript>
+      <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+        background:#080b15;color:#f2eee9;font-family:system-ui,sans-serif;padding:24px;text-align:center">
+        需要开启 JavaScript 与 WebGL 2 才能进入节日场景。
+      </div>
+    </noscript>
+    <script>
+      window.addEventListener('error', function(e) {
+        var hint = document.getElementById('bs-hint');
+        if (hint) { hint.hidden = false; hint.textContent = '启动失败：' + (e.message || '资源加载失败') + '。请检查网络及 WebGL 2 支持后刷新。'; }
+      });
+      setTimeout(function(){ var hint=document.getElementById('bs-hint'); if(hint){hint.hidden=false;hint.textContent='加载时间较长，请检查网络或访问同站的 check.html 检测车机兼容性。';}}, 25000);
+    </script>
+    <script type="module" src="./assets/app.js"></script>
+  </body>
+</html>
