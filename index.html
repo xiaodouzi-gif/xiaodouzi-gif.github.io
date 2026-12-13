@@ -7,6 +7,7 @@
     <link rel="icon" href="data:,">
     <meta name="description" content="车机版节日奇境：圣诞树、跨年烟火与生日蛋糕，手势或按钮均可操控。">
     <title>节日奇境 · 车机版</title>
+    <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
     <!-- 启动层：纯内联，不额外请求。JS 还没下载完时用户已经能看到画面，
          不再是几秒白屏。场景渲染出第一帧后由 app.js 淡出移除。 -->
     <style>
@@ -38,6 +39,7 @@
       }
     </style>
     <link rel="stylesheet" href="./assets/style.css">
+    <link rel="stylesheet" href="./assets/games.css">
     <link rel="stylesheet" href="./assets/fireworks.css">
     <link rel="stylesheet" href="./assets/street.css">
   </head>
@@ -70,9 +72,9 @@
             if (localStorage.getItem('xm-boot-v1')) return;
             var hint = document.getElementById('bs-hint');
             var sub = document.querySelector('#boot-splash .bs-sub');
-            if (sub) sub.textContent = '正在加载 3D 场景…';
+            if (sub) sub.textContent = '正在加载 3D 场景与手势模型…';
             if (hint) {
-              hint.innerHTML = '首次打开需要加载场景资源，请稍等。<br>手势模型将在开启摄像头时加载。';
+              hint.innerHTML = '首次打开需要下载 3D 场景和手势模型（约 9MB），一般 10~30 秒。<br>加载过一次后，以后打开就是秒开，请稍等。';
               hint.hidden = false;
             }
           } catch (e) {}
@@ -85,12 +87,32 @@
         需要开启 JavaScript 与 WebGL 2 才能进入节日场景。
       </div>
     </noscript>
+    <!-- 车机会话：在本机生成一个 32 位 ID 并写回 ?code=，
+         让主包启动时就能按它去后端取素材。手机上扫码时带上同一个 ID。 -->
     <script>
-      window.addEventListener('error', function(e) {
-        var hint = document.getElementById('bs-hint');
-        if (hint) { hint.hidden = false; hint.textContent = '启动失败：' + (e.message || '资源加载失败') + '。请检查网络及 WebGL 2 支持后刷新。'; }
-      });
-      setTimeout(function(){ var hint=document.getElementById('bs-hint'); if(hint){hint.hidden=false;hint.textContent='加载时间较长，请检查网络或访问同站的 check.html 检测车机兼容性。';}}, 25000);
+      (function () {
+        try {
+          var HEX32 = /^[0-9a-f]{32}$/i;
+          var sp = new URLSearchParams(location.search);
+          var given = (sp.get('code') || '').trim();
+          if (!given) {
+            var m = location.pathname.match(/^\/code\/([0-9a-f]{32})\/?$/i);
+            if (m) given = m[1];
+          }
+          if (HEX32.test(given)) { localStorage.setItem('xm_link', given.toLowerCase()); return; }
+          var sid = localStorage.getItem('xm_link') || '';
+          if (!HEX32.test(sid)) {
+            var a = new Uint8Array(16);
+            (window.crypto || window.msCrypto).getRandomValues(a);
+            sid = Array.prototype.map.call(a, function (b) {
+              return ('0' + b.toString(16)).slice(-2);
+            }).join('');
+            localStorage.setItem('xm_link', sid);
+          }
+          sp.set('code', sid);
+          history.replaceState(null, '', location.pathname + '?' + sp.toString() + location.hash);
+        } catch (e) {}
+      })();
     </script>
     <script type="module" src="./assets/app.js"></script>
   </body>
