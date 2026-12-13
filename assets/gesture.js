@@ -46,6 +46,16 @@ const FINGERS = [
 
 const LABELS = { FIST: '握拳', OPEN: '张开手掌', HEART: '比心', PINCH: '捏合' };
 
+// 手部骨架连线（用于预览窗里画出识别到的手）
+const HAND_CONNECTIONS = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [17, 18], [18, 19], [19, 20],
+  [0, 17]
+];
+
 // 判稳时长（毫秒）
 const HOLD_MS = 300;        // 握拳 / 张开手掌 / 比心
 const PINCH_HOLD_MS = 450;  // 捏住这么久直接出照片
@@ -99,6 +109,10 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
   let frameCount = 0;
   let switching = false;
   let switchCount = 0;
+  let fps = 0;
+  let fpsFrames = 0;
+  let fpsT0 = 0;
+  let handSeen = false;
   let mp = null;
   let vision = null;
 
@@ -123,6 +137,8 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
       lastError,
       video: video.videoWidth ? `${video.videoWidth}×${video.videoHeight}` : '未就绪',
       paused: video.paused,
+      fps,
+      handSeen,
       ...extra
     });
   };
@@ -218,6 +234,23 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
     ctx.stroke();
     ctx.setLineDash([]);
 
+    // 手部骨架：只要检测到手就画出来，一眼能看出「模型有没有看到手」
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = label && label !== 'NONE' ? '#ffd66b' : 'rgba(159,180,216,.9)';
+    ctx.beginPath();
+    for (const [a, b] of HAND_CONNECTIONS) {
+      if (!lm[a] || !lm[b]) continue;
+      ctx.moveTo(px(lm[a]), py(lm[a]));
+      ctx.lineTo(px(lm[b]), py(lm[b]));
+    }
+    ctx.stroke();
+    ctx.fillStyle = label && label !== 'NONE' ? '#ffd66b' : '#dfe8f8';
+    for (const p of lm) {
+      ctx.beginPath();
+      ctx.arc(px(p), py(p), 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     if (label && LABELS[label]) {
       ctx.font = '600 13px system-ui, sans-serif';
       const tw = ctx.measureText(LABELS[label]).width + 12;
@@ -260,6 +293,13 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
   function tick() {
     if (!running || !landmarker) return;
     const now = performance.now();
+
+    fpsFrames++;
+    if (now - fpsT0 >= 1000) {
+      fps = Math.round((fpsFrames * 1000) / (now - fpsT0));
+      fpsFrames = 0;
+      fpsT0 = now;
+    }
 
     if (video.readyState < 2 || !video.videoWidth) {
       onStatus?.('摄像头启动中…');
@@ -307,11 +347,13 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
     }
 
     if (noHandFrames) { noHandFrames = 0; report(); }
+    if (!handSeen) { handSeen = true; report(); }
 
     const g = classify(lm);
     draw(lm, g);
     onLabel?.(LABELS[g] || '');
     onStatus?.(g === 'NONE' ? '已看到手 · 试试握拳或张开手掌' : '');
+    if (frameCount % 18 === 0) report();
 
     // ---- 离散手势：握拳 / 张开手掌 / 比心 ----
     if (g !== candidate) {
@@ -406,6 +448,8 @@ export async function createHandGesture({ video, overlay, onGesture, onMove, onZ
       errCount = 0;
       lastError = '';
       switchCount = 0;
+      handSeen = false;
+      fps = 0;
     },
     get running() { return running; },
     get delegate() { return delegate; }

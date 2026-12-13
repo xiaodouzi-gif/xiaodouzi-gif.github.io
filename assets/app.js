@@ -822,8 +822,12 @@ class App {
     const el = this.root.querySelector('.camera-diag');
     if (!el) return;
     const parts = [];
-    if (d.delegate && d.delegate !== '-') parts.push(d.delegate === 'CPU' ? '兼容模式' : 'GPU 模式');
+    if (d.delegate && d.delegate !== '-') parts.push(d.delegate === 'CPU' ? '兼容模式' : d.delegate === 'GPU' ? 'GPU 模式' : d.delegate);
     if (d.video && d.video !== '未就绪') parts.push(d.video);
+    if (d.fps) parts.push(d.fps + ' 帧/秒');
+    if (d.paused) parts.push('画面已暂停');
+    if (d.handSeen === false && d.frames > 20) parts.push('未检测到手');
+    else if (d.handSeen) parts.push('已检测到手');
     if (d.errors) parts.push('异常 ' + d.errors);
     if (d.lastError) parts.push(d.lastError.slice(0, 60));
     const text = parts.join(' · ');
